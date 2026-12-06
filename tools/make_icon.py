@@ -58,6 +58,18 @@ def main() -> int:
     target.parent.mkdir(parents=True, exist_ok=True)
     pixmap.save(str(target))
     print(f"saved {target.relative_to(ROOT)}")
+
+    # 顺带生成 Windows 快捷方式用的 .ico（多尺寸）。用 Pillow，没装就跳过。
+    ico = ROOT / "assets" / "icon.ico"
+    try:
+        from PIL import Image
+    except ImportError:
+        print("未安装 Pillow，跳过 icon.ico（不影响程序运行）")
+        return 0
+    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    with Image.open(target) as image:
+        image.save(ico, format="ICO", sizes=sizes)
+    print(f"saved {ico.relative_to(ROOT)}")
     return 0
 
 
