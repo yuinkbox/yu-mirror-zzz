@@ -132,20 +132,41 @@ class NavItem(QWidget):
         painter.end()
 
 
+def slide_in(widget: QWidget, offset: int = 14, duration: int = 180) -> None:
+    """切换页面时让内容轻微横向滑入。
+
+    故意不用 QGraphicsOpacityEffect：它会把整页先渲染进一张离屏位图，在带
+    Mica 背板的窗口里那张位图没有背景，页面上屏就成了一块纯黑（文字也会发虚）。
+    这里只改控件位置，代价小、不会影响绘制。
+    """
+
+    if widget is None or not widget.isVisible():
+        return
+    end = widget.pos()
+    start = type(end)(end.x() + offset, end.y())
+    widget.move(start)
+    animation = QPropertyAnimation(widget, b"pos", widget)
+    animation.setDuration(duration)
+    animation.setStartValue(start)
+    animation.setEndValue(end)
+    animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+    animation.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
+    widget._slide_animation = animation  # type: ignore[attr-defined]
+
+
 def fade_in(widget: QWidget, duration: int = 220) -> None:
-    """给控件做一次淡入，不改动布局。（重复调用会先清掉旧效果。）"""
+    """小区域淡入；动画结束会把 effect 摘掉，避免一直走离屏渲染。"""
 
     if widget is None:
         return
-    effect = widget.graphicsEffect()
-    if not isinstance(effect, QGraphicsOpacityEffect):
-        effect = QGraphicsOpacityEffect(widget)
-        widget.setGraphicsEffect(effect)
+    effect = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(effect)
     effect.setOpacity(0.0)
     animation = QPropertyAnimation(effect, b"opacity", widget)
     animation.setDuration(duration)
     animation.setStartValue(0.0)
     animation.setEndValue(1.0)
     animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+    animation.finished.connect(lambda: widget.setGraphicsEffect(None))
     animation.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
     widget._fade_animation = animation  # type: ignore[attr-defined]

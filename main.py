@@ -136,7 +136,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     from ui.splash import show_splash
-    from ui.motion import fade_in
 
     splash = show_splash()
     splash.set_progress(0.15, "正在读取设置…")
@@ -159,7 +158,6 @@ def main(argv: list[str] | None = None) -> int:
         window.raise_()
         window.activateWindow()
         _trace(f"launch: shown visible={window.isVisible()} hwnd={int(window.winId())}")
-        fade_in(window, 220)
         QTimer.singleShot(150, splash.close)
         state.bootstrap()
 

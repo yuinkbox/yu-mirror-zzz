@@ -27,7 +27,7 @@ from app import brand
 from app.engine import EngineError
 from app.paths import icon_path
 from app.state import AppState, STATE_STOPPING
-from ui.motion import NavItem, fade_in
+from ui.motion import NavItem, slide_in
 from ui.pages.about import AboutPage
 from ui.pages.dashboard import DashboardPage
 from ui.pages.logs import LogsPage
@@ -308,7 +308,9 @@ class AppWindow(KitWindow):
         self.sidebar.select(item)
         self.stack.setCurrentWidget(page)
         if changed:
-            fade_in(page, 160)
+            # 只移动、不做整页透明度动画：整页 opacity effect 一旦没跑起来就是一片黑
+            slide_in(self.stack, 14, 180)
+        page.update()
 
     def _on_notice(self, level: str, text: str) -> None:
         if level == "error":
