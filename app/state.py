@@ -14,6 +14,7 @@ from typing import Iterable
 from PySide6.QtCore import QObject, Signal
 
 from app import engine as engine_mod
+from app.brand import APP_VERSION
 from app.catalog import DEFAULT_PLAN, DEFAULT_TASKS, ordered_app_ids
 from app.engine import EngineError, EngineInfo, EngineRunner, Plan, RunOptions
 from app.paths import APP_LOG_FILE, ENGINE_LOG_FILE, LOG_DIR, ensure_dirs
@@ -98,7 +99,15 @@ class AppState(QObject):
             root.addHandler(signal_handler)
 
     def log(self, text: str, level: str = "info") -> None:
+        """给界面发一条日志，同时落盘——出问题时用户能直接把文件发过来。"""
+
         self.logLine.emit(level, text)
+        try:
+            ensure_dirs()
+            with APP_LOG_FILE.open("a", encoding="utf-8") as stream:
+                stream.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{level}] {text}\n")
+        except OSError:
+            pass
 
     # ------------------------------------------------------------------ 引擎
 
@@ -113,6 +122,7 @@ class AppState(QObject):
     def bootstrap(self) -> None:
         """启动时恢复上次的引擎与计划。"""
 
+        self.log(f"启动：{APP_VERSION}")
         path = self.settings.engine_path.strip()
         if path:
             try:
@@ -120,9 +130,12 @@ class AppState(QObject):
                 return
             except EngineError as error:
                 logger.warning("上次记录的引擎路径已失效：%s", error)
+                self.log(f"上次的引擎目录不可用：{error}", "warn")
 
         if self.settings.auto_detect:
             self.auto_detect()
+        else:
+            self.log("未配置引擎，且已关闭自动查找", "warn")
 
     def auto_detect(self) -> None:
         if self._detecting:
@@ -168,8 +181,7 @@ class AppState(QObject):
         info = engine_mod.inspect(path)
         self._apply_engine(info)
         self.settings.update(engine_path=str(info.root))
-        if not quiet:
-            self.log(f"引擎已连接：{info.root}（{info.mode_label}）")
+        self.log(f"引擎已连接：{info.root}（{info.mode_label}）")
         return info
 
     def _apply_engine(self, info: EngineInfo) -> None:
