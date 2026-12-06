@@ -78,7 +78,7 @@ def main() -> int:
         for _ in range(3):
             application.processEvents()
 
-        for key in ("dashboard", "tasks", "logs", "settings", "about"):
+        for key in ("battle", "daily", "logs", "settings", "about"):
             window.switch_to(key)
             deadline = time.time() + 0.4
             while time.time() < deadline:

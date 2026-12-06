@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
@@ -337,6 +338,175 @@ def write_plan(
         source="file",
         unknown_blocks=unknown,
     )
+
+
+# ---------------------------------------------------------------- 应用组开关
+
+# 引擎真正执行「一条龙」时读的是应用组配置，不是上面那份计划；
+# 两边都写，界面上勾的和实际跑起来的才一致。
+GROUP_DIR = "one_dragon"
+GROUP_FILENAME = "_group.yml"
+
+
+def group_path(info: EngineInfo, instance: str | int) -> Path:
+    return info.instance_dir(instance) / GROUP_DIR / GROUP_FILENAME
+
+
+def read_group_enabled(info: EngineInfo, instance: str | int) -> list[str]:
+    """读出应用组里当前启用的 app（按文件顺序）。"""
+
+    path = group_path(info, instance)
+    if not path.is_file():
+        return []
+    try:
+        entries = yamlite.iter_mapping_list(_read_text(path), "app_list")
+    except EngineError:
+        return []
+    enabled: list[str] = []
+    for entry in entries:
+        app_id = str(entry.get("app_id") or "").strip()
+        if not app_id:
+            continue
+        flag = str(entry.get("enabled", "true")).strip().lower()
+        if flag not in ("false", "0", "no", "off"):
+            enabled.append(app_id)
+    return enabled
+
+
+def write_group_enabled(info: EngineInfo, instance: str | int, enabled_ids: Iterable[str]) -> bool:
+    """把启用状态写回应用组配置。
+
+    文件不存在时不动它——那是引擎还没初始化，交回它自己创建。
+    返回是否真的写了。
+    """
+
+    path = group_path(info, instance)
+    if not path.is_file():
+        return False
+
+    try:
+        entries = yamlite.iter_mapping_list(_read_text(path), "app_list")
+    except EngineError:
+        return False
+    if not entries:
+        return False
+
+    enabled = set(enabled_ids)
+    lines = ["app_list:"]
+    for entry in entries:
+        app_id = str(entry.get("app_id") or "").strip()
+        if not app_id:
+            continue
+        lines.append(f"- app_id: {app_id}")
+        lines.append(f"  enabled: {'true' if app_id in enabled else 'false'}")
+
+    temp = path.with_suffix(".yml.tmp")
+    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+    logger.info("写入应用组开关：%s", ", ".join(sorted(enabled)) or "(全关)")
+    return True
+
+
+# ---------------------------------------------------------------- 引擎界面
+
+def find_gui_window(info: EngineInfo) -> int | None:
+    """找引擎自己的主窗口（不是命令行模式），找到就返回句柄。"""
+
+    if os.name != "nt":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    candidates: list[tuple[int, int]] = []  # (面积, 句柄)
+    root = str(info.root).lower()
+
+    def callback(hwnd, _lparam):
+        try:
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buffer, length + 1)
+            if not buffer.value:
+                return True
+            if not user32.IsWindowVisible(hwnd):
+                return True
+
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            handle = kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+            if not handle:
+                return True
+            try:
+                size = wintypes.DWORD(1024)
+                path_buf = ctypes.create_unicode_buffer(1024)
+                if kernel32.QueryFullProcessImageNameW(handle, 0, path_buf, ctypes.byref(size)):
+                    exe = path_buf.value.lower()
+                    if exe.startswith(root):
+                        rect = wintypes.RECT()
+                        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                        area = max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
+                        candidates.append((area, int(hwnd)))
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:  # noqa: BLE001 - 枚举窗口时不能因为单个窗口报错中断
+            return True
+        return True
+
+    user32.EnumWindows(enum_proc(callback), 0)
+    if not candidates:
+        return None
+    # 取面积最大的那个：启动器可能同时有启动画面/提示窗
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+
+def focus_window(hwnd: int) -> None:
+    if os.name != "nt":
+        return
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+
+
+def launch_gui(info: EngineInfo) -> int | None:
+    """启动引擎界面；已经在运行就直接拉到前台。返回窗口句柄（拿不到就 None）。"""
+
+    hwnd = find_gui_window(info)
+    if hwnd is not None:
+        focus_window(hwnd)
+        return hwnd
+
+    if info.launcher is None:
+        raise EngineError("这台引擎没有启动器，无法打开界面。")
+
+    logger.info("打开引擎界面：%s", info.launcher)
+    try:
+        subprocess.Popen(
+            [str(info.launcher)],
+            cwd=str(info.root),
+            creationflags=CREATE_NO_WINDOW,
+        )
+    except OSError as error:
+        raise EngineError(f"打开引擎界面失败：{error}") from error
+
+    # 启动器自解压/自更新需要时间，给 30 秒
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        hwnd = find_gui_window(info)
+        if hwnd is not None:
+            focus_window(hwnd)
+            return hwnd
+        time.sleep(0.5)
+    return None
 
 
 @dataclass

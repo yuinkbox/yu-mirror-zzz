@@ -1,7 +1,7 @@
-"""任务页：勾选要跑的应用，或单独启动一个助手。
+"""日常页：勾选要跑的应用，写进引擎的运行计划。
 
-开关控制「全自动流程里跑不跑」；右边的「运行」按钮只跑这一项，
-跑完自动把计划恢复原样。
+开关控制「全自动流程里跑不跑」；行尾的「运行」只跑这一项，跑完自动恢复原计划。
+战斗助手不在这里——它们只能在引擎界面里开关，见「战斗」页。
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ class TasksPage(QWidget):
 
         heading = QVBoxLayout()
         heading.setSpacing(2)
-        heading.addWidget(Label("任务", "display"))
-        heading.addWidget(Label("开关决定它是否进入全自动流程；「运行」只跑这一项。", "secondary"))
+        heading.addWidget(Label("日常", "display"))
+        heading.addWidget(Label("开关决定它是否进入全自动流程；行尾的「运行」只跑这一项。", "secondary"))
         outer.addLayout(heading)
 
         outer.addLayout(self._build_toolbar())
@@ -109,15 +109,11 @@ class TasksPage(QWidget):
                 widget.deleteLater()
         self._rows.clear()
 
-        specs = tasks_in_group(self._filter)
+        specs = [spec for spec in tasks_in_group(self._filter) if not spec.is_assistant]
         for group, items in self._grouped(specs):
             self.list_layout.addWidget(self._group_header(group, len(items)))
             for spec in items:
                 row = TaskRow(spec, self._is_enabled(spec.app_id))
-                if spec.is_assistant:
-                    row.switch.setVisible(False)
-                    row.run_button.setText("启动")
-                    row.setToolTip("助手是常驻功能，启动后会一直运行，直到你停止")
                 row.toggled.connect(self._on_toggled)
                 row.run.connect(self.runRequested.emit)
                 self._rows[spec.app_id] = row
@@ -188,8 +184,6 @@ class TasksPage(QWidget):
     def sync_from_state(self) -> None:
         enabled = set(self.state.enabled_apps())
         for app_id, row in self._rows.items():
-            if row.spec.is_assistant:
-                continue
             row.set_enabled_in_plan(app_id in enabled)
         self._refresh_footer()
 

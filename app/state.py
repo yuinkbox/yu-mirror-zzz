@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from app import engine as engine_mod
 from app.brand import APP_VERSION
-from app.catalog import DEFAULT_PLAN, DEFAULT_TASKS, ordered_app_ids
+from app.catalog import DEFAULT_PLAN, DEFAULT_TASKS, is_assistant, ordered_app_ids
 from app.engine import EngineError, EngineInfo, EngineRunner, Plan, RunOptions
 from app.paths import APP_LOG_FILE, ENGINE_LOG_FILE, LOG_DIR, ensure_dirs
 from app.settings import Settings
@@ -55,6 +55,7 @@ class AppState(QObject):
     notice = Signal(str, str)
     detectingChanged = Signal(bool)
     detectedOne = Signal()
+    engineGuiChanged = Signal()
     _detectFinished = Signal(object)
 
     def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
@@ -68,6 +69,7 @@ class AppState(QObject):
         self._state = STATE_IDLE
         self._started_at = 0.0
         self._single_app: str | None = None
+        self._gui_opening = False
         self._detect_thread: threading.Thread | None = None
         self._detect_stop = threading.Event()
         self._detecting = False
@@ -201,6 +203,60 @@ class AppState(QObject):
         self.engineChanged.emit()
         self.planChanged.emit()
 
+    # ------------------------------------------------------------------ 引擎界面
+
+    def engine_gui_running(self) -> bool:
+        if self.engine is None:
+            return False
+        return engine_mod.find_gui_window(self.engine) is not None
+
+    @property
+    def opening_engine_gui(self) -> bool:
+        return self._gui_opening
+
+    def open_engine_gui(self) -> None:
+        """打开（或前置）引擎自己的界面。
+
+        战斗助手是常驻功能，引擎只在自己的界面里提供开关，命令行跑不了，
+        所以「启动自动战斗」最终落在这里。启动可能要十几秒，放到后台线程，
+        免得界面卡住。
+        """
+
+        if self.engine is None:
+            raise EngineError("还没有连接引擎，请先在「设置」里选择引擎安装目录。")
+        if self._gui_opening:
+            return
+
+        if self.engine_gui_running():
+            hwnd = engine_mod.find_gui_window(self.engine)
+            if hwnd is not None:
+                engine_mod.focus_window(hwnd)
+                self.log("引擎界面已在运行，已切到前面")
+                self.engineGuiChanged.emit()
+                return
+
+        self._gui_opening = True
+        self.engineGuiChanged.emit()
+        self.log("正在打开引擎界面…（首次要解压/更新，可能要十几秒）")
+
+        engine = self.engine
+
+        def work() -> None:
+            hwnd = None
+            try:
+                hwnd = engine_mod.launch_gui(engine)
+            except EngineError as error:
+                self.notice.emit("error", str(error))
+            finally:
+                self._gui_opening = False
+            if hwnd is not None:
+                self.log("引擎界面已就绪")
+            else:
+                self.log("引擎界面已启动，但没等到窗口，请看任务栏", "warn")
+            self.engineGuiChanged.emit()
+
+        threading.Thread(target=work, name="engine-gui", daemon=True).start()
+
     # ------------------------------------------------------------------ 计划
 
     @property
@@ -255,6 +311,12 @@ class AppState(QObject):
             self.plan.app_run_list,
             order=self.plan.app_order,
         )
+        # 引擎执行「一条龙」时读的是应用组开关，这里必须一起写，否则界面上勾了也不生效
+        engine_mod.write_group_enabled(
+            self.engine,
+            self.instance,
+            [app_id for app_id in self.plan.app_run_list if not is_assistant(app_id)],
+        )
         self.reload_plan()
         self.log(f"计划已保存：{len(self.plan.app_run_list)} 项任务")
 
@@ -290,8 +352,11 @@ class AppState(QObject):
 
         instance = self.instance
         if single_app:
+            if is_assistant(single_app):
+                raise EngineError("战斗助手不能这样启动，要用「战斗」页的按钮打开引擎界面。")
             self._backup_plan(instance)
             engine_mod.write_plan(self.engine, instance, [single_app])
+            engine_mod.write_group_enabled(self.engine, instance, [single_app])
         else:
             self.save_plan()
 
@@ -365,6 +430,8 @@ class AppState(QObject):
             "app_order": list(self.plan.app_order) if self.plan else [],
             "app_run_list": list(self.plan.app_run_list) if self.plan else [],
         }
+        if self.engine is not None:
+            backup["group_enabled"] = engine_mod.read_group_enabled(self.engine, instance)
         self.settings.update(plan_backup=backup)
 
     def restore_pending_backup(self) -> None:
@@ -379,6 +446,9 @@ class AppState(QObject):
         instance = str(backup.get("instance") or self.instance)
         try:
             engine_mod.write_plan(self.engine, instance, run_list, order=backup.get("app_order") or None)
+            group_enabled = backup.get("group_enabled")
+            if isinstance(group_enabled, list):
+                engine_mod.write_group_enabled(self.engine, instance, group_enabled)
         except EngineError as error:
             logger.warning("还原计划失败：%s", error)
         finally:

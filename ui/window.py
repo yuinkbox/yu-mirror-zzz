@@ -29,7 +29,7 @@ from app.paths import icon_path
 from app.state import AppState, STATE_STOPPING
 from ui.motion import NavItem, slide_in
 from ui.pages.about import AboutPage
-from ui.pages.dashboard import DashboardPage
+from ui.pages.battle import BattlePage
 from ui.pages.logs import LogsPage
 from ui.pages.settings import SettingsPage
 from ui.pages.tasks import TasksPage
@@ -188,15 +188,15 @@ class AppWindow(KitWindow):
         self.stack.setObjectName("appStack")
         self.status_bar = StatusBar(state)
 
-        self.dashboard = DashboardPage(state)
+        self.battle_page = BattlePage(state)
         self.tasks_page = TasksPage(state)
         self.logs_page = LogsPage(state)
         self.settings_page = SettingsPage(state)
         self.about_page = AboutPage()
 
         self.sidebar.add_section(SECTION_RUN)
-        self._add_page("dashboard", "工作台", "grid", self.dashboard)
-        self._add_page("tasks", "任务", "tasks", self.tasks_page)
+        self._add_page("battle", "战斗", "gamepad", self.battle_page)
+        self._add_page("daily", "日常", "tasks", self.tasks_page)
         self._add_page("logs", "日志", "terminal", self.logs_page)
         self.sidebar.add_section(SECTION_SYSTEM)
         self._add_page("settings", "设置", "gear", self.settings_page)
@@ -220,7 +220,7 @@ class AppWindow(KitWindow):
         theme.install(self)
         self._wire()
         self._restore_geometry()
-        self.switch_to(self.state.settings.start_page if self.state.settings.start_page in self._pages else "dashboard")
+        self.switch_to(self.state.settings.start_page if self.state.settings.start_page in self._pages else "battle")
         self._sync_chrome()
 
         self._clock = QTimer(self)
@@ -241,10 +241,8 @@ class AppWindow(KitWindow):
     def _wire(self) -> None:
         state = self.state
 
-        self.dashboard.startRequested.connect(self.start_run)
-        self.dashboard.stopRequested.connect(self.stop_run)
-        self.dashboard.openTasks.connect(lambda: self.switch_to("tasks"))
-        self.dashboard.openSettings.connect(lambda: self.switch_to("settings"))
+        self.battle_page.startRunRequested.connect(self.start_run)
+        self.battle_page.openTasks.connect(lambda: self.switch_to("daily"))
 
         self.tasks_page.startRequested.connect(self.start_run)
         self.tasks_page.runRequested.connect(self.start_single)
@@ -328,7 +326,7 @@ class AppWindow(KitWindow):
             name = engine.instance_name(self.state.instance)
             self.sidebar.engine_label.setText(f"引擎已连接 · {name}")
         self.status_bar.refresh()
-        self.dashboard.refresh()
+        self.battle_page.refresh()
 
     # ------------------------------------------------------------------ 窗口
 

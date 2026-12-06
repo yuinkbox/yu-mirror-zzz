@@ -15,12 +15,11 @@ GROUP_TOOL = "工具"
 
 GROUPS: tuple[str, ...] = (GROUP_DAILY, GROUP_WEEKLY, GROUP_ASSISTANT, GROUP_TOOL)
 
-# 界面上筛选标签的顺序
+# 界面上筛选标签的顺序（助手不在这里，它们有自己的页面）
 GROUP_FILTERS: tuple[tuple[str, str], ...] = (
     ("all", "全部"),
     (GROUP_DAILY, GROUP_DAILY),
     (GROUP_WEEKLY, GROUP_WEEKLY),
-    (GROUP_ASSISTANT, GROUP_ASSISTANT),
     (GROUP_TOOL, GROUP_TOOL),
 )
 
@@ -78,6 +77,11 @@ DEFAULT_TASKS: tuple[TaskSpec, ...] = (
 
 TASKS_BY_ID: dict[str, TaskSpec] = {task.app_id: task for task in DEFAULT_TASKS}
 
+# 常驻助手：引擎的一条龙流程不会执行它们，只能在引擎界面里开关
+ASSISTANT_IDS: frozenset[str] = frozenset(
+    task.app_id for task in DEFAULT_TASKS if task.kind == "assistant"
+)
+
 # 全新安装时默认勾选的日常套装
 DEFAULT_PLAN: tuple[str, ...] = (
     "redemption_code",
@@ -101,6 +105,16 @@ def tasks_in_group(group: str) -> list[TaskSpec]:
 
 def task_spec(app_id: str) -> TaskSpec | None:
     return TASKS_BY_ID.get(app_id)
+
+
+def is_assistant(app_id: str) -> bool:
+    return app_id in ASSISTANT_IDS
+
+
+def is_group_app(app_id: str) -> bool:
+    """是否是「一条龙」能调度的应用（助手类不是）。"""
+
+    return app_id not in ASSISTANT_IDS
 
 
 def display_name(app_id: str) -> str:
