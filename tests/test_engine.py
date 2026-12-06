@@ -83,6 +83,19 @@ class InspectTest(unittest.TestCase):
             info = engine.inspect(root)
             self.assertEqual(info.mode, "integrated")
 
+    def test_accepts_fresh_integrated_install(self) -> None:
+        """刚解压、还没跑过、没有 config 的集成包也得能用。"""
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".runtime").mkdir()
+            (root / "OneDragon-RuntimeLauncher.exe").write_bytes(b"MZ")
+            info = engine.inspect(root)
+            self.assertEqual(info.mode, "integrated")
+            self.assertEqual([item.idx for item in info.instance_choices()], [1])
+            plan = engine.read_plan(info, 1)
+            self.assertEqual(plan.source, "default")
+
 
 class PlanTest(unittest.TestCase):
     def test_default_plan_when_missing(self) -> None:

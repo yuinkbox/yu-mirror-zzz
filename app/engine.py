@@ -133,6 +133,7 @@ def inspect(root: str | Path) -> EngineInfo:
     root = path.resolve()
 
     config_dir = root / "config"
+    runtime_dir = root / ".runtime"
     source_entry = root / "src" / "zzz_od" / "application" / "zzz_application_launcher.py"
 
     launcher: Path | None = None
@@ -142,8 +143,9 @@ def inspect(root: str | Path) -> EngineInfo:
         candidates.sort(key=lambda item: (0 if "runtime" in item.name.lower() else 1, len(item.name)))
         launcher = candidates[0]
 
-    if not config_dir.is_dir():
-        raise EngineError("这不像是引擎目录：缺少 config 文件夹。请选择引擎安装目录（含 config、启动器）")
+    # 刚解压、还没运行过的集成包没有 config 目录，不能因此判成「不是引擎」
+    if not config_dir.is_dir() and not runtime_dir.is_dir():
+        raise EngineError("这不像是引擎目录：缺少 config（或 .runtime）文件夹。请选择引擎安装目录（含启动器）。")
     if launcher is None and not source_entry.is_file():
         raise EngineError("这个目录里没有找到启动器，也没有找到源码入口。请重新选择引擎安装目录。")
     if not has_engine_markers(root):
