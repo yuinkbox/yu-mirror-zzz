@@ -48,6 +48,8 @@ class InspectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "config").mkdir()
+            (root / "config" / "one_dragon.yml").write_text("instance_list: []\n", encoding="utf-8")
+            (root / ".runtime").mkdir()
             (root / "Game-Launcher.exe").write_bytes(b"MZ")
             (root / "Game-RuntimeLauncher.exe").write_bytes(b"MZ")
             info = engine.inspect(root)
@@ -59,6 +61,27 @@ class InspectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(engine.EngineError):
                 engine.inspect(folder)
+
+    def test_rejects_game_platform_folder(self) -> None:
+        """游戏平台目录也是 config + launcher.exe 的形状，不能被当成引擎。"""
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config").mkdir()
+            (root / "config" / "activity.info").write_text("x", encoding="utf-8")
+            (root / "client_launcher.exe").write_bytes(b"MZ")
+            with self.assertRaises(engine.EngineError):
+                engine.inspect(root)
+            self.assertFalse(engine._looks_like_engine(root))
+
+    def test_accepts_engine_with_instance_config(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config" / "01").mkdir(parents=True)
+            (root / "config" / "01" / "one_dragon_app.yml").write_text("app_order: []\n", encoding="utf-8")
+            (root / "Game-Launcher.exe").write_bytes(b"MZ")
+            info = engine.inspect(root)
+            self.assertEqual(info.mode, "integrated")
 
 
 class PlanTest(unittest.TestCase):
@@ -121,6 +144,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "config").mkdir()
+            (root / "config" / "one_dragon.yml").write_text("instance_list: []\n", encoding="utf-8")
             (root / "Game-RuntimeLauncher.exe").write_bytes(b"MZ")
             info = engine.inspect(root)
             command, _cwd = engine.build_command(

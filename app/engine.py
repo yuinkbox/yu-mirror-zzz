@@ -146,6 +146,11 @@ def inspect(root: str | Path) -> EngineInfo:
         raise EngineError("这不像是引擎目录：缺少 config 文件夹。请选择引擎安装目录（含 config、启动器）")
     if launcher is None and not source_entry.is_file():
         raise EngineError("这个目录里没有找到启动器，也没有找到源码入口。请重新选择引擎安装目录。")
+    if not has_engine_markers(root):
+        raise EngineError(
+            "这个目录里没有引擎的特征配置（config/one_dragon.yml、config/01 或 .runtime 之一）。\n"
+            "别选到游戏平台或启动器的安装目录，要选自动化程序自己的安装根目录。"
+        )
 
     mode = "integrated" if launcher is not None else "source"
     python: Path | None = None
@@ -171,6 +176,32 @@ def inspect(root: str | Path) -> EngineInfo:
     )
     info.instances = read_instances(info)
     return info
+
+
+def has_engine_markers(root: Path) -> bool:
+    """是否具备引擎的「特征配置」。
+
+    光有 config 目录和某个 launcher.exe 不够——游戏平台（WeGame 之类）也是这个形状，
+    所以这里再要求至少一个只有引擎才会写出来的东西。
+    """
+
+    if (root / "src" / "zzz_od").is_dir():
+        return True
+    if (root / ".runtime").is_dir():
+        return True
+
+    config_dir = root / "config"
+    if not config_dir.is_dir():
+        return False
+    if (config_dir / INSTANCE_CONFIG).is_file():
+        return True
+    try:
+        for child in config_dir.iterdir():
+            if child.is_dir() and child.name.isdigit() and (child / PLAN_FILENAME).is_file():
+                return True
+    except OSError:
+        return False
+    return False
 
 
 def _version_of(root: Path, launcher: Path | None) -> str:
@@ -505,15 +536,15 @@ def engine_processes(info: EngineInfo) -> list[int]:
 
 def _looks_like_engine(folder: Path) -> bool:
     try:
-        if (folder / "config").is_dir() and (folder / "src" / "zzz_od").is_dir():
-            return True
-        if not (folder / "config").is_dir():
+        if not (folder / "config").is_dir() and not (folder / ".runtime").is_dir():
             return False
+        if not has_engine_markers(folder):
+            return False
+        if (folder / "src" / "zzz_od").is_dir():
+            return True
         for item in folder.iterdir():
             if item.is_file() and _LAUNCHER_RE.match(item.name):
                 return True
-        if (folder / ".runtime").is_dir():
-            return True
     except (OSError, PermissionError):
         return False
     return False
