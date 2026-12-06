@@ -90,7 +90,7 @@ py -3.12 -m venv .venv
 - 目标：`<项目>\.venv\Scripts\pythonw.exe`
 - 参数：`"<项目>\main.py"`（带引号的完整路径）
 - 起始位置：`<项目>`
-- 图标：`<项目>\assets\icon.ico`
+- 图标：`<项目>\assets\app.ico`
 
 软件是单实例的：重复点快捷方式只会把已经开着的窗口叫到前面，不会开出第二个。
 

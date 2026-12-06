@@ -60,7 +60,7 @@ def main() -> int:
     print(f"saved {target.relative_to(ROOT)}")
 
     # 顺带生成 Windows 快捷方式用的 .ico（多尺寸）。用 Pillow，没装就跳过。
-    ico = ROOT / "assets" / "icon.ico"
+    ico = ROOT / "assets" / "app.ico"
     try:
         from PIL import Image
     except ImportError:
